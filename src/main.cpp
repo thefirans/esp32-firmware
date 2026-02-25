@@ -216,6 +216,12 @@ extern "C" void app_main()
     sb_config_init();
     sb_web_server_init();
 
+    uint32_t wifi_delay_min = sb_config_get_wifi_reconnect_delay_min();
+    if (wifi_delay_min > 0) {
+        ESP_LOGI(LOG_TAG, "WiFi startup delay: %lu minute(s). Waiting before connecting...", (unsigned long)wifi_delay_min);
+        vTaskDelay((wifi_delay_min * 60UL * 1000UL) / portTICK_PERIOD_MS);
+    }
+
 #ifdef SB_SMARTCONFIG_KEY
     int8_t smart_config_key[17] = SB_SMARTCONFIG_KEY;
     bzero(wireless_config.smart_config_key, 17);

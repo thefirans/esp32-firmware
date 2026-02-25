@@ -15,6 +15,20 @@ try:
     print("Current CLI targets", COMMAND_LINE_TARGETS)
     print("Current Build targets", BUILD_TARGETS)
 
+    import gzip
+
+    # Generate webpage.bin from webpage/index.html (gzip-compressed)
+    html_source = 'webpage/index.html'
+    bin_output = 'webpage.bin'
+    if os.path.exists(html_source):
+        with open(html_source, 'rb') as _f:
+            _html = _f.read()
+        with open(bin_output, 'wb') as _f:
+            _f.write(gzip.compress(_html, compresslevel=9))
+        print(f'Generated {bin_output} ({len(_html)} B -> {os.path.getsize(bin_output)} B gzipped)')
+    else:
+        print(f'WARNING: {html_source} not found, webpage.bin not updated')
+
     svitlobot_api = os.environ.get('SB_SVITLOBOT_API')
     svitlobot_key = os.environ.get('SB_SVITLOBOT_KEY')
     smartconfig_key = os.environ.get('SB_SMARTCONFIG_KEY')
