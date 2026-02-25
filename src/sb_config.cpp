@@ -3,6 +3,7 @@
 #include "nvs_flash.h"
 
 const char* sb_config::KEY = "key";
+const char* sb_config::WIFI_RECONNECT_DELAY_MIN = "wifi_rcn_dly";
 static const char *LOG_TAG = "sb_config";
 static const char nvs_namespace[] = "sb_cfg";
 static nvs_handle_t s_nvs_handle = NULL;
@@ -36,4 +37,24 @@ esp_err_t sb_config_set(const char *key, const void *value)
 esp_err_t sb_config_commit(void)
 {
     return nvs_commit(s_nvs_handle);
+}
+
+uint32_t sb_config_get_wifi_reconnect_delay_min(void)
+{
+    char buf[8];
+    size_t size = sizeof(buf);
+    if (sb_config_get(sb_config::WIFI_RECONNECT_DELAY_MIN, buf, &size) == ESP_OK) {
+        int val = atoi(buf);
+        if (val >= 0 && val <= 60) return (uint32_t)val;
+    }
+    return 0;
+}
+
+esp_err_t sb_config_set_wifi_reconnect_delay_min(uint32_t minutes)
+{
+    char buf[8];
+    snprintf(buf, sizeof(buf), "%lu", (unsigned long)minutes);
+    esp_err_t err = sb_config_set(sb_config::WIFI_RECONNECT_DELAY_MIN, buf);
+    if (err == ESP_OK) err = sb_config_commit();
+    return err;
 }

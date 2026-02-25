@@ -1,10 +1,13 @@
 #include <math.h>
+#include <string.h>
+#include <stdlib.h>
 #include <esp_wifi.h>
 #include <esp_timer.h>
 #include <esp_log.h>
 #include <esp_chip_info.h>
 
 #include "sb_web_server.hpp"
+#include "sb_config.hpp"
 
 ESP_EVENT_DEFINE_BASE(SB_STATE_CHANGE_EVENTS);
 
@@ -98,6 +101,68 @@ httpd_uri_t uri_status_get = {
     .handler = get_state_handler,
     .user_ctx = NULL};
 
+static esp_err_t get_config_handler(httpd_req_t *req)
+{
+    uint32_t delay_min = sb_config_get_wifi_reconnect_delay_min();
+    snprintf(response_buffer, sizeof(response_buffer),
+             "{\"wifi_reconnect_delay_min\":%lu}", (unsigned long)delay_min);
+    httpd_resp_set_type(req, "application/json");
+    httpd_resp_send(req, response_buffer, strlen(response_buffer));
+    return ESP_OK;
+}
+
+static esp_err_t post_config_handler(httpd_req_t *req)
+{
+    if (req->content_len == 0 || req->content_len >= 128) {
+        httpd_resp_send_err(req, HTTPD_400_BAD_REQUEST, "Invalid body length");
+        return ESP_FAIL;
+    }
+    char body[128] = {0};
+    int received = httpd_req_recv(req, body, req->content_len);
+    if (received <= 0) {
+        httpd_resp_send_err(req, HTTPD_400_BAD_REQUEST, "Failed to read body");
+        return ESP_FAIL;
+    }
+
+    // Parse {"wifi_reconnect_delay_min": N} without a JSON library
+    const char *field = "\"wifi_reconnect_delay_min\"";
+    const char *pos = strstr(body, field);
+    if (!pos) {
+        httpd_resp_send_err(req, HTTPD_400_BAD_REQUEST, "Missing field");
+        return ESP_FAIL;
+    }
+    pos += strlen(field);
+    while (*pos && (*pos == ' ' || *pos == ':' || *pos == '\t')) pos++;
+    int val = atoi(pos);
+    if (val < 0 || val > 60) {
+        httpd_resp_send_err(req, HTTPD_400_BAD_REQUEST, "Value must be 0-60");
+        return ESP_FAIL;
+    }
+
+    esp_err_t err = sb_config_set_wifi_reconnect_delay_min((uint32_t)val);
+    if (err != ESP_OK) {
+        ESP_LOGE(LOG_TAG, "Failed to save wifi_reconnect_delay_min: %s", esp_err_to_name(err));
+        httpd_resp_send_err(req, HTTPD_500_INTERNAL_SERVER_ERROR, "Save failed");
+        return ESP_FAIL;
+    }
+
+    httpd_resp_set_type(req, "application/json");
+    httpd_resp_sendstr(req, "{\"ok\":true}");
+    return ESP_OK;
+}
+
+httpd_uri_t uri_config_get = {
+    .uri = "/api/config",
+    .method = HTTP_GET,
+    .handler = get_config_handler,
+    .user_ctx = NULL};
+
+httpd_uri_t uri_config_post = {
+    .uri = "/api/config",
+    .method = HTTP_POST,
+    .handler = post_config_handler,
+    .user_ctx = NULL};
+
 static void on_sb_state_change(void *handler_arg, esp_event_base_t base, int32_t id, void *event_data)
 {
     switch (id)
@@ -159,6 +224,8 @@ httpd_handle_t sb_web_server_start(void)
         httpd_register_uri_handler(server, &uri_index_get);
         httpd_register_uri_handler(server, &uri_index_html_get);
         httpd_register_uri_handler(server, &uri_status_get);
+        httpd_register_uri_handler(server, &uri_config_get);
+        httpd_register_uri_handler(server, &uri_config_post);
     }
     return server;
 }

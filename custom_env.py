@@ -15,6 +15,73 @@ try:
     print("Current CLI targets", COMMAND_LINE_TARGETS)
     print("Current Build targets", BUILD_TARGETS)
 
+    import gzip
+    import urllib.request
+
+    # Download the pre-built webpage.gz from embedded-web-ui releases (cached locally).
+    # Then inject the WiFi reconnect delay setting section and produce webpage.bin.
+    WEBPAGE_GZ_URL = 'https://github.com/SvitloPulse/embedded-web-ui/releases/latest/download/webpage.gz'
+    local_gz = 'webpage.gz'
+    bin_output = 'webpage.bin'
+
+    # Small settings block injected before </body>.
+    # Uses PicoCSS classes that are already inlined in the original page.
+    SETTINGS_INJECT = (
+        '<div class="container" style="max-width:600px">'
+        '<hr>'
+        '<section>'
+        '<h4>&#9881; Налаштування</h4>'
+        '<label for="sb-wd">'
+        'Затримка підключення до WiFi (хвилини)'
+        '<small>Скільки хвилин чекати після подачі живлення перед підключенням до WiFi'
+        ' (0\u00a0=\u00a0одразу)</small>'
+        '<input type="number" id="sb-wd" name="sb-wd" min="0" max="60" value="0">'
+        '</label>'
+        '<button id="sb-btn" onclick="sbSave()">&#128190; Зберегти</button>'
+        '<small id="sb-msg"></small>'
+        '</section>'
+        '</div>'
+        '<script>'
+        '(function(){'
+        'fetch(\'/api/config\').then(function(r){return r.json();}).then(function(d){'
+        'document.getElementById(\'sb-wd\').value=d.wifi_reconnect_delay_min||0;'
+        '}).catch(function(){});'
+        'window.sbSave=function(){'
+        'var btn=document.getElementById(\'sb-btn\');'
+        'var msg=document.getElementById(\'sb-msg\');'
+        'var val=parseInt(document.getElementById(\'sb-wd\').value,10);'
+        'if(isNaN(val)||val<0||val>60){msg.textContent=\'Введіть значення від 0 до 60\';return;}'
+        'btn.disabled=true;'
+        'fetch(\'/api/config\',{method:\'POST\',headers:{\'Content-Type\':\'application/json\'},'
+        'body:JSON.stringify({wifi_reconnect_delay_min:val})})'
+        '.then(function(r){msg.textContent=r.ok'
+        '?\'Збережено! Набере чинності після перезавантаження.\''
+        ':\'Помилка збереження\';})'
+        '.catch(function(){msg.textContent=\'Помилка з\u02bcєднання\';})'
+        '.then(function(){btn.disabled=false;setTimeout(function(){msg.textContent=\'\';},4000);});'
+        '};'
+        '})();'
+        '</script>'
+    ).encode('utf-8')
+
+    if not os.path.exists(local_gz):
+        print(f'Downloading webpage from {WEBPAGE_GZ_URL} ...')
+        try:
+            urllib.request.urlretrieve(WEBPAGE_GZ_URL, local_gz)
+            print(f'Downloaded {local_gz} ({os.path.getsize(local_gz)} B)')
+        except Exception as _dl_err:
+            print(f'ERROR: Could not download webpage.gz: {_dl_err}')
+            if not os.path.exists(bin_output):
+                raise RuntimeError(f'webpage.bin not available and download failed: {_dl_err}')
+
+    if os.path.exists(local_gz):
+        _html = gzip.decompress(open(local_gz, 'rb').read())
+        _html = _html.replace(b'</body>', SETTINGS_INJECT + b'</body>')
+        open(bin_output, 'wb').write(gzip.compress(_html, compresslevel=9))
+        print(f'Generated {bin_output} ({os.path.getsize(bin_output)} B)')
+    elif not os.path.exists(bin_output):
+        raise RuntimeError('webpage.bin not available')
+
     svitlobot_api = os.environ.get('SB_SVITLOBOT_API')
     svitlobot_key = os.environ.get('SB_SVITLOBOT_KEY')
     smartconfig_key = os.environ.get('SB_SMARTCONFIG_KEY')
